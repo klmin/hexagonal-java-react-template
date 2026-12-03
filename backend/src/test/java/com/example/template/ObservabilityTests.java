@@ -3,6 +3,7 @@ package com.example.template;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.prometheus.metrics.tracer.common.SpanContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
@@ -50,13 +51,14 @@ class ObservabilityTests {
                 .contains("hikaricp_connections_active");
     }
 
-    // 메트릭은 Alloy가 /actuator/prometheus 를 가져간다(pull). starter-opentelemetry 에 들어 있는
-    // OTLP 메트릭 전송기가 켜지면 수집기가 없는 곳에서 1분마다 전송 실패 로그가 남으므로 꺼져 있어야 한다
+    // 메트릭은 Micrometer 하나로 /actuator/prometheus 에서만 나간다 (Alloy가 가져감).
+    // 트레이스는 에이전트가 만들고, exemplar 는 OpenTelemetrySpanContext 로 에이전트의 트레이스 id 를 넣는다
     @Test
-    void doesNotPushMetricsOverOtlp() {
+    void exportsMetricsOnlyThroughPrometheusWithExemplars() {
         assertThat(context.getBeansOfType(MeterRegistry.class).values())
                 .extracting(registry -> registry.getClass().getSimpleName())
-                .contains("PrometheusMeterRegistry")
-                .doesNotContain("OtlpMeterRegistry");
+                .containsOnly("PrometheusMeterRegistry");
+        assertThat(context.getBean(SpanContext.class).getClass().getSimpleName())
+                .isEqualTo("OpenTelemetrySpanContext");
     }
 }

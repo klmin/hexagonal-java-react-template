@@ -5,7 +5,7 @@
 ```
 backend
  ├ /actuator/prometheus (관리 포트 8081)  <- Alloy가 15초마다 가져감 -> Prometheus
- ├ OTLP 트레이스                           -> Alloy :4318 -> Tempo
+ ├ OTLP 트레이스 (OTel Java 에이전트)       -> Alloy :4318 -> Tempo  (/actuator 요청 span 은 Alloy에서 버림)
  └ JSON 로그 파일 (LOG_FILE)               <- Alloy가 읽음 -> Loki
 ```
 
@@ -30,27 +30,29 @@ docker compose up -d
 
 메트릭은 항상 켜져 있다. 트레이스와 로그 파일은 환경변수로 켠다.
 
-메트릭은 Alloy가 가져가고(pull), 트레이스는 앱이 보낸다(push).
-`spring-boot-starter-opentelemetry`에는 OTLP 메트릭 전송기도 들어 있어서 그대로 두면 앱이 메트릭을 `:4318/v1/metrics`로도 보내려고 한다.
-같은 메트릭을 두 번 처리하지 않게 `application.yml`에서 `management.otlp.metrics.export.enabled: false`로 꺼 두었다.
-push로 바꾸려면 이 값을 켜고, Alloy의 `otelcol.receiver.otlp` 출력에 `metrics`를 연결한 뒤 `prometheus.scrape`를 뺀다.
+메트릭은 Micrometer가 만들고 Alloy가 가져간다(pull). 트레이스는 OpenTelemetry Java 에이전트가 만들어 보낸다(push).
+에이전트는 HTTP 요청 아래에 JDBC 쿼리, Hibernate, Spring Data 호출을 span으로 붙인다. 코드에 따로 넣을 것은 없다.
+에이전트도 메트릭과 로그를 보낼 수 있지만 Micrometer, 로그 파일과 겹치므로 `backend/otel-agent.properties`에서 꺼 두었다.
+대시보드는 Micrometer 지표 이름(`http_server_requests_seconds_*` 등)을 쓴다.
 
 ```bash
 cd backend
-OTLP_TRACING_ENABLED=true LOG_FILE=logs/backend.log ./gradlew bootRun
+OTEL_TRACES_EXPORTER=otlp LOG_FILE=logs/backend.log ./gradlew bootRun
 ```
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
 | `MANAGEMENT_PORT` | 8081 | Actuator 관리 포트. 외부에 열지 않는다 |
-| `OTLP_TRACING_ENABLED` | false | 트레이스를 Alloy로 보낼지 |
-| `OTLP_TRACING_ENDPOINT` | http://localhost:4318/v1/traces | Alloy OTLP HTTP 주소 |
-| `TRACING_SAMPLING_PROBABILITY` | 1.0 | 트레이스를 만들 요청 비율 |
+| `OTEL_TRACES_EXPORTER` | none | `otlp`면 트레이스를 Alloy로 보낸다 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | http://localhost:4318 | Alloy OTLP HTTP 주소 |
+| `OTEL_TRACES_SAMPLER_ARG` | 1.0 | 트레이스를 만들 요청 비율 |
+| `OTEL_RESOURCE_ATTRIBUTES` | deployment.environment=local | 트레이스에 붙는 속성 |
 | `LOG_FILE` | (없음) | 지정하면 JSON(logstash) 형식으로 파일에 남긴다 |
-| `APP_ENV` | local | 트레이스의 deployment.environment |
 
-로그에는 `traceId`, `spanId`가 들어가서 Grafana에서 로그와 트레이스를 오갈 수 있다.
-`/actuator` 요청은 트레이스를 만들지 않는다 (`ObservationConfig`).
+로그에는 `traceId`, `spanId`가 들어가서 Grafana에서 로그와 트레이스를 오갈 수 있다. 에이전트가 MDC에 이 이름으로 넣는다.
+지표 그래프의 exemplar(점)를 누르면 그 요청의 트레이스로 간다 (`OpenTelemetrySpanContext`).
+`/actuator` 요청은 메트릭에서 빠지고(`ObservationConfig`), 트레이스는 Alloy가 버린다(`otelcol.processor.filter.drop_actuator`).
+앱이 시작될 때 Flyway, Hibernate가 DB를 조회하는 span이 요청 없이 몇십 개 생긴다. 시작할 때만 생긴다.
 
 ## 서버에 둘 때
 
