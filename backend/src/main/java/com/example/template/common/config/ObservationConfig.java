@@ -9,7 +9,7 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 public class ObservationConfig {
 
     // 메트릭 수집(/actuator/prometheus) 요청은 15초마다 오므로 http.server.requests 메트릭에서 뺀다.
-    // 트레이스는 에이전트가 만들므로 여기서 걸러지지 않는다. Alloy(infra/observability)에서 버린다
+    // 트레이스는 에이전트가 만들므로 여기서 걸러지지 않는다. Alloy(infra/observability)의 tail_sampling 이 통째로 버린다
     @Bean
     ObservationPredicate skipActuatorObservations() {
         return (name, context) -> !(context instanceof ServerRequestObservationContext request
